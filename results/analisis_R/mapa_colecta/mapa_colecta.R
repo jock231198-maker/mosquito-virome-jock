@@ -5,7 +5,9 @@
 #   Cx. quinquefasciatus (solo ARN pequeño)
 #
 # Uso:
-#   Rscript mapa_colecta.R Colecta_Aedes_MiguelGarcia.xlsx [prefijo_salida]
+#   Rscript mapa_colecta.R Colecta_Aedes_MiguelGarcia.xlsx [es|en] [prefijo_salida]
+#   idioma por defecto: es  → fig_mapa_estudio_es.*
+#   en                      → fig_mapa_estudio_en.*
 #
 # Entradas (misma carpeta que este script):
 #   localidades.tsv            coordenadas por localidad (columna `verificado`)
@@ -50,16 +52,46 @@ CRS_UTM <- 32616   # WGS 84 / UTM zona 16N
 # Colores por grupo (azul = Ae. aegypti en dos tonos; naranja = Cx. quinquefasciatus)
 GRUPOS  <- c("aae_total", "aae_srna", "cqu_srna")
 COL_GRP <- c(aae_total = "#2a78d6", aae_srna = "#86b6ef", cqu_srna = "#eb6834")
-LAB_GRP <- list(aae_total = quote(italic("Ae. aegypti") ~ "(RNA-seq + small RNA)"),
-                aae_srna  = quote(italic("Ae. aegypti") ~ "(small RNA only)"),
-                cqu_srna  = quote(italic("Cx. quinquefasciatus") ~ "(small RNA only)"))
+# ---- Textos por idioma -------------------------------------------------------
+MESES <- list(es = c("ene", "feb", "mar", "abr", "may", "jun",
+                     "jul", "ago", "sep", "oct", "nov", "dic"),
+              en = month.abb)
+TEXTOS <- list(
+  es = list(
+    grp = list(aae_total = quote(italic("Ae. aegypti") ~ "(transcriptoma + ARN pequeño)"),
+               aae_srna  = quote(italic("Ae. aegypti") ~ "(solo ARN pequeño)"),
+               cqu_srna  = quote(italic("Cx. quinquefasciatus") ~ "(solo ARN pequeño)")),
+    pools = "Pools", eje_b = "Pools secuenciados", oeste = "O",
+    pie = paste0("Pools secuenciados en este estudio (n = %d), colectados del %s al %s. ",
+                 "Tamaño del punto: pools por sitio. Sombreado: municipio de Mérida (INEGI 2023).\n",
+                 "Los pools %s incluyen algunos individuos de otro sitio y se asignan ",
+                 "a su sitio mayoritario."),
+    hueco = "Puntos huecos: coordenadas aproximadas (por verificar)."),
+  en = list(
+    grp = list(aae_total = quote(italic("Ae. aegypti") ~ "(RNA-seq + small RNA)"),
+               aae_srna  = quote(italic("Ae. aegypti") ~ "(small RNA only)"),
+               cqu_srna  = quote(italic("Cx. quinquefasciatus") ~ "(small RNA only)")),
+    pools = "Pools", eje_b = "Pools sequenced", oeste = "W",
+    pie = paste0("Pools sequenced in this study (n = %d), collected %s to %s. ",
+                 "Point size: pools per site. Shaded: Mérida municipality (INEGI 2023).\n",
+                 "Pools %s include a few individuals from another site and are ",
+                 "assigned to their majority site."),
+    hueco = "Hollow points: approximate coordinates (to be verified).")
+)
 TXT1 <- "#1f1f1d"; TXT2 <- "#5f5e5a"; GRIS <- "#b9b8b2"
 
 # ---- Argumentos --------------------------------------------------------------
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) < 1) stop("Uso: Rscript mapa_colecta.R <tabla.xlsx> [prefijo]")
+if (length(args) < 1) stop("Uso: Rscript mapa_colecta.R <tabla.xlsx> [es|en] [prefijo]")
 xlsx    <- args[1]
-prefijo <- if (length(args) >= 2) args[2] else "fig_mapa_estudio"
+IDIOMA  <- if (length(args) >= 2) args[2] else "es"
+if (!IDIOMA %in% names(TEXTOS)) stop("Idioma no reconocido: ", IDIOMA, " (usa es o en)")
+T_      <- TEXTOS[[IDIOMA]]
+LAB_GRP <- T_$grp
+prefijo <- if (length(args) >= 3) args[3] else paste0("fig_mapa_estudio_", IDIOMA)
+fecha_txt <- function(d) sprintf("%02d %s %s", as.integer(format(d, "%d")),
+                                 MESES[[IDIOMA]][as.integer(format(d, "%m"))],
+                                 format(d, "%Y"))
 
 aqui <- tryCatch(dirname(normalizePath(sub("--file=", "",
           grep("--file=", commandArgs(FALSE), value = TRUE)))),
@@ -165,7 +197,7 @@ pA <- pA +
              shape = 21, fill = TXT1, colour = "white", stroke = 0.8) +
   geom_point(data = filter(xy, verificado != "si"), aes(X, Y, size = n),
              shape = 21, fill = "white", colour = TXT1, stroke = 1) +
-  scale_size_area(max_size = 9, name = "Pools",
+  scale_size_area(max_size = 9, name = T_$pools,
                   breaks = c(1, 4, 8), limits = c(0, max(xy$n)),
                   guide = guide_legend(override.aes = list(fill = TXT1,
                                                            colour = "white"))) +
@@ -179,7 +211,9 @@ pA <- pA +
                          width = unit(0.7, "cm"),
                          style = north_arrow_orienteering(text_size = 7,
                                    fill = c("white", TXT2), line_col = TXT2)) +
-  scale_x_continuous(breaks = seq(-89.90, -89.60, by = 0.05)) +
+  scale_x_continuous(breaks = seq(-89.90, -89.60, by = 0.05),
+                     labels = function(x) sprintf("%.2f°%s", abs(x), T_$oeste)) +
+  scale_y_continuous(labels = function(y) sprintf("%.2f°N", y)) +
   coord_sf(crs = CRS_UTM, datum = 4326,
            xlim = bb[c("xmin", "xmax")], ylim = bb[c("ymin", "ymax")],
            expand = FALSE) +
@@ -221,7 +255,7 @@ pB <- ggplot(por_grupo,
                     name = NULL) +
   scale_x_continuous(breaks = seq(0, 20, 2),
                      expand = expansion(mult = c(0, 0.08))) +
-  labs(x = "Pools sequenced", y = NULL) +
+  labs(x = T_$eje_b, y = NULL) +
   theme_minimal(base_size = 9) +
   theme(panel.grid.major.y = element_blank(),
         panel.grid.minor = element_blank(),
@@ -235,14 +269,9 @@ pB <- ggplot(por_grupo,
 
 # ---- 6. Componer y guardar ---------------------------------------------------
 fechas <- range(mues$fecha, na.rm = TRUE)
-pie <- sprintf(paste0("Pools sequenced in this study (n = %d), collected %s to %s. ",
-                      "Point size: pools per site. Shaded: Mérida municipality (INEGI 2023).\n",
-                      "Pools %s include a few individuals from another site and are ",
-                      "assigned to their majority site."),
-               nrow(mues), format(fechas[1], "%d %b %Y"), format(fechas[2], "%d %b %Y"),
+pie <- sprintf(T_$pie, nrow(mues), fecha_txt(fechas[1]), fecha_txt(fechas[2]),
                paste(POOLS_MIXTOS, collapse = ", "))
-if (hay_sin_verificar)
-  pie <- paste(pie, "Hollow points: approximate coordinates (to be verified).")
+if (hay_sin_verificar) pie <- paste(pie, T_$hueco)
 
 tag <- function(p, t) wrap_elements(full = p) + labs(tag = t) +
   theme(plot.tag = element_text(face = "bold", size = 12),
